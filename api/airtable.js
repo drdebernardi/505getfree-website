@@ -66,7 +66,20 @@ function cleanAddress(a) {
     .trim();
 }
 
+// Try the address as written, then spelling variants the Census database uses
+// (it stores "St. Michael's Dr" as "Saint Michaels Dr").
 async function censusLookup(address) {
+  const noApostrophe = address.replace(/'/g, '');
+  const saint = noApostrophe.replace(/^(\d+\s+(?:[NSEW]\.?\s+)?)St\.?\s+/i, '$1Saint ');
+  const variants = [...new Set([address, noApostrophe, saint])];
+  for (const v of variants) {
+    const g = await censusQuery(v);
+    if (g) return g;
+  }
+  return null;
+}
+
+async function censusQuery(address) {
   const url = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress'
     + '?benchmark=Public_AR_Current&format=json&address=' + encodeURIComponent(address);
   const r = await fetch(url, { signal: AbortSignal.timeout(3500) });
@@ -87,7 +100,7 @@ async function applyPins(records) {
   let stored = null;
   try {
     const keys = [];
-    withAddr.forEach(r => keys.push('pin:' + r.id, 'geo:' + cleanAddress(r.fields.Address).toLowerCase()));
+    withAddr.forEach(r => keys.push('pin:' + r.id, 'geo2:' + cleanAddress(r.fields.Address).toLowerCase()));
     stored = (await redisPipeline([['MGET', ...keys]]))?.[0] || null;
   } catch (e) { console.error('Redis read failed', e); }
 
@@ -96,7 +109,7 @@ async function applyPins(records) {
 
   withAddr.forEach((rec, i) => {
     const addr = cleanAddress(rec.fields.Address);
-    const geoKey = 'geo:' + addr.toLowerCase();
+    const geoKey = 'geo2:' + addr.toLowerCase();
     const lat = num(rec.fields.Latitude), lng = num(rec.fields.Longitude);
     const baseline = stored ? parse(stored[i * 2]) : null;
     const cachedGeo = stored ? stored[i * 2 + 1] : null;
