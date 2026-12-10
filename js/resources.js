@@ -8,17 +8,15 @@
  *   automatically. Check "Active Status" to publish; uncheck to hide.
  *
  * NOTE ON API TOKEN:
- *   The token below is read-only (data.records:read scope only).
- *   It cannot modify, delete, or create records. Rotating it requires
- *   updating this file and redeploying.
+ *   The browser never sees the Airtable token. Records are loaded from
+ *   /api/airtable (api/airtable.js), which runs on Vercel and reads the
+ *   token from the AIRTABLE_TOKEN environment variable.
  * ─────────────────────────────────────────────────────────────────
  */
 
 /* ─── Airtable configuration ─────────────────────────────────── */
-// AIRTABLE_TOKEN is defined by js/airtable-config.js, which is loaded
-// before this file. Locally: create js/airtable-config.js from the
-// template in that file. On Vercel: set the AIRTABLE_TOKEN env variable
-// and the build command generates the file automatically.
+// Base and table IDs are kept for reference; the actual query runs
+// server-side in api/airtable.js.
 const AIRTABLE_BASE            = 'appQ20I7mwqYDEiMo';
 const AIRTABLE_RESOURCES_TABLE = 'tblebhPFf3Yl34TcO';
 
@@ -122,33 +120,16 @@ function _buildReverseMaps() {
 async function fetchResourcesFromAirtable() {
   const { catMap, cityMap } = _buildReverseMaps();
 
-  const headers   = { Authorization: `Bearer ${AIRTABLE_TOKEN}` };
-  const fieldQS   = Object.values(RES_FIELDS)
-                      .map(id => `fields[]=${encodeURIComponent(id)}`)
-                      .join('&');
-  const filterQS  = `filterByFormula=${encodeURIComponent('{Active Status}=1')}`;
-
   const allRecords = [];
-  let offset = null;
 
   try {
-    do {
-      const url =
-        `https://api.airtable.com/v0/${AIRTABLE_BASE}/${AIRTABLE_RESOURCES_TABLE}` +
-        `?${fieldQS}&${filterQS}&pageSize=100` +
-        (offset ? `&offset=${encodeURIComponent(offset)}` : '');
-
-      const res = await fetch(url, { headers });
-      if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`Airtable API ${res.status}: ${body}`);
-      }
-
-      const json = await res.json();
-      allRecords.push(...json.records);
-      offset = json.offset || null;
-
-    } while (offset);
+    const res = await fetch('/api/airtable?table=resources');
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Resource API ${res.status}: ${body}`);
+    }
+    const json = await res.json();
+    allRecords.push(...(json.records || []));
 
   } catch (err) {
     console.error('[505 GET FREE] Failed to load resources from Airtable:', err);
